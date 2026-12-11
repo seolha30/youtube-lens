@@ -3761,9 +3761,12 @@
             fadeWatermark(); // 결과가 있으면 워터마크를 연하게 표시
         }
 
+        // 휴대폰 재생은 표의 HTML 속성 대신 원본 영상 데이터를 사용한다.
+        const liteMobileVideoByRow = new WeakMap();
         // 결과 행 생성 함수
         function createResultRow(item, index) {
             const row = document.createElement('tr');
+            liteMobileVideoByRow.set(row, { id: item.videoId, title: item.title, thumbnail: item.thumbnail });
             
             // CII 뱃지 클래스 결정
             let ciiClass = 'cii-bad';
@@ -5740,14 +5743,24 @@
         function card(row) {
             const cells = row.cells;
             const text = index => cells[index].textContent.trim();
-            const title = text(3);
-            const thumb = cells[1].querySelector('img');
+            const video = liteMobileVideoByRow.get(row);
+            const title = video ? video.title : text(3);
             const seconds = parseDuration(text(10));
+            const isShort = seconds > 0 && seconds <= 180;
             const head = element('div', 'lite-card-head');
-            const thumbnail = action('', thumb, 'lite-card-thumb' + (seconds > 0 && seconds <= 180 ? ' is-short' : ''));
+            const thumbnail = element('button', 'lite-card-thumb' + (isShort ? ' is-short' : ''));
+            thumbnail.type = 'button';
             thumbnail.setAttribute('aria-label', title + ' 영상 보기');
+            if (video && /^[A-Za-z0-9_-]{11}$/.test(video.id)) {
+                thumbnail.addEventListener('click', () => {
+                    const safeTitle = element('span', '', title).innerHTML;
+                    showVideoModal(video.id, safeTitle, isShort);
+                });
+            } else {
+                thumbnail.disabled = true;
+            }
             const image = element('img');
-            image.src = thumb.src;
+            image.src = video ? video.thumbnail : (cells[1].querySelector('img')?.src || '');
             image.alt = '';
             image.loading = 'lazy';
             thumbnail.appendChild(image);
