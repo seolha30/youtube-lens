@@ -1618,6 +1618,32 @@
             .video-frame-box.short { padding-bottom: 0 !important; height: 68vh !important; }
         }
 
+
+        /* 휴대폰 검색 결과 카드. PC 표의 스타일과 열은 변경하지 않는다. */
+        #liteMobileResults { display: none; }
+        @media (max-width: 768px) and (pointer: coarse) {
+            #resultsTable { display: none !important; }
+            #liteMobileResults:not([hidden]) { display: block; padding: 8px 10px; background: #202025; color: #f4f4f7; }
+            .lite-mobile-sort { display: flex; gap: 8px; margin: 8px 0; align-items: center; font-size: 12px; }
+            .lite-mobile-sort select { min-width: 0; flex: 1; padding: 5px 7px; color: #f4f4f7; background: #303037; border: 1px solid #65656e; border-radius: 4px; }
+            .lite-result-card { padding: 10px 0 5px; border-top: 1px solid #45454b; }
+            .lite-card-head { display: grid; grid-template-columns: 24px clamp(76px, 25%, 104px) minmax(0, 1fr); gap: 7px; align-items: start; }
+            .lite-card-rank { color: #ccc7dc; font-size: 12px; text-align: center; padding-top: 3px; }
+            .lite-card-thumb { width: 100%; padding: 0; border: 0; border-radius: 5px; background: #111; overflow: hidden; cursor: pointer; }
+            .lite-card-thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+            .lite-card-thumb.is-short img { aspect-ratio: 9 / 16; max-width: 52px; margin: auto; }
+            .lite-card-title { margin: 0 0 5px; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+            .lite-card-meta { font-size: 11px; line-height: 1.5; color: #cecdd7; overflow-wrap: anywhere; }
+            .lite-card-action { color: #b5d4ff; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; }
+            .lite-card-metrics, .lite-card-more { display: grid; gap: 7px; margin: 8px 0 5px 31px; }
+            .lite-card-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .lite-card-more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .lite-card-metrics dt, .lite-card-more dt { font-size: 11px; color: #cecdd7; margin-bottom: 3px; }
+            .lite-card-metrics dd, .lite-card-more dd { margin: 0; font-size: 13px; font-weight: bold; overflow-wrap: anywhere; }
+            .lite-card-metrics .cii-badge { display: inline-block; padding: 2px 7px; }
+            .lite-result-card summary { margin-left: 31px; min-height: 33px; padding-top: 8px; font-size: 12px; color: #e6dfff; cursor: pointer; }
+            .lite-card-more .lite-card-description { grid-column: 1 / -1; }
+        }
     </style>
 </head>
 <body>
@@ -1867,6 +1893,13 @@
                     </tbody>
                 </table>
 
+
+                <div id="liteMobileResults" hidden>
+                    <label class="lite-mobile-sort">정렬
+                        <select id="liteMobileSort" aria-label="검색 결과 정렬"><option value="">정렬 기준 선택</option></select>
+                    </label>
+                    <div id="liteMobileCards"></div>
+                </div>
                 <div id="noResults" class="loading" style="display: none;">
                     <div>📝 검색 결과가 없습니다.</div>
                     <div style="color: #888; font-size: 12px; margin-top: 10px;">
@@ -5641,6 +5674,136 @@
                 } catch (e) {}
             };
         })();
+    </script>
+
+    <script>
+    // 기존 표의 실제값과 동작을 휴대폰 카드에 연결한다.
+    (function () {
+        const query = window.matchMedia('(max-width: 768px) and (pointer: coarse)');
+        const table = document.getElementById('resultsTable');
+        const body = document.getElementById('resultsBody');
+        const panel = document.getElementById('liteMobileResults');
+        const list = document.getElementById('liteMobileCards');
+        const sort = document.getElementById('liteMobileSort');
+        const headers = Array.from(table.querySelectorAll('th[data-sort]'));
+        const fields = new Set(headers.map(header => header.dataset.sort));
+        function option(value, label, parent = sort) {
+            const entry = document.createElement('option');
+            entry.value = value;
+            entry.textContent = label;
+            parent.appendChild(entry);
+        }
+        const preferred = ['viewCount', 'subscriberCount'];
+        const ordered = preferred.map(field => headers.find(header => header.dataset.sort === field))
+            .concat(headers.filter(header => !preferred.includes(header.dataset.sort)));
+        ordered.forEach(header => {
+            const field = header.dataset.sort;
+            const type = header.dataset.sortType;
+            const label = header.textContent.trim();
+            const group = document.createElement('optgroup');
+            group.label = label;
+            option(field + ':desc', label + (type === 'date' ? ' · 최신순' : type === 'duration' ? ' · 긴 순' : ' · 높은 순'), group);
+            option(field + ':asc', label + (type === 'date' ? ' · 오래된 순' : type === 'duration' ? ' · 짧은 순' : ' · 낮은 순'), group);
+            if (field === 'duration') option('duration-filter', '영상 길이 선택', group);
+            sort.appendChild(group);
+        });
+        option('clear', '정렬 해제');
+        sort.addEventListener('change', () => {
+            const value = sort.value;
+            const [field, direction] = value.split(':');
+            if (value === 'duration-filter') showDurationFilterModal();
+            else if (value === 'clear') clearSort();
+            else if (fields.has(field) && ['asc', 'desc'].includes(direction)) applySorting(field, direction);
+            sort.value = '';
+        });
+
+        function element(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+        function action(text, target, className) {
+            const button = element('button', className || 'lite-card-action', text);
+            button.type = 'button';
+            button.addEventListener('click', () => target.click());
+            return button;
+        }
+        function metric(label, value, className) {
+            const group = element('div', className);
+            const output = element('dd');
+            if (typeof value === 'string') output.textContent = value;
+            else output.appendChild(value);
+            group.append(element('dt', '', label), output);
+            return group;
+        }
+        function card(row) {
+            const cells = row.cells;
+            const text = index => cells[index].textContent.trim();
+            const title = text(3);
+            const thumb = cells[1].querySelector('img');
+            const seconds = parseDuration(text(10));
+            const head = element('div', 'lite-card-head');
+            const thumbnail = action('', thumb, 'lite-card-thumb' + (seconds > 0 && seconds <= 180 ? ' is-short' : ''));
+            thumbnail.setAttribute('aria-label', title + ' 영상 보기');
+            const image = element('img');
+            image.src = thumb.src;
+            image.alt = '';
+            image.loading = 'lazy';
+            thumbnail.appendChild(image);
+            const info = element('div');
+            const meta = element('div', 'lite-card-meta');
+            meta.append(action(text(2), cells[2]), document.createTextNode(' · ' + text(4) + ' · ' + text(10)));
+            info.append(element('h3', 'lite-card-title', title), meta);
+            head.append(element('span', 'lite-card-rank', text(0)), thumbnail, info);
+
+            const metrics = element('dl', 'lite-card-metrics');
+            const badge = cells[9].querySelector('.cii-badge');
+            metrics.append(metric('조회수', text(6)), metric('구독자 수', text(5)),
+                metric('CII 등급', badge ? element('span', badge.className, text(9)) : text(9)));
+            const details = element('details');
+            const more = element('dl', 'lite-card-more');
+            [[8, '성과도 배율'], [7, '채널 기여도'], [4, '게시일'], [10, '영상 길이'],
+             [11, '좋아요 수'], [12, '댓글 수'], [13, '참여율'], [14, '총 영상 수'], [15, '자막'], [16, '설명']]
+                .forEach(([index, label]) => {
+                    if (cells[index].style.display === 'none') return;
+                    const target = index === 15 ? cells[index].querySelector('button') : cells[index];
+                    const value = [12, 15, 16].includes(index) && target ? action(text(index), target) : text(index);
+                    more.appendChild(metric(label, value, index === 16 ? 'lite-card-description' : ''));
+                });
+            details.append(element('summary', '', '상세 지표'), more);
+            const entry = element('article', 'lite-result-card');
+            entry.append(head, metrics, details);
+            return entry;
+        }
+        let scheduled = false;
+        function refresh() {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+                scheduled = false;
+                if (!query.matches || table.style.display === 'none' || !body.rows.length) {
+                    panel.hidden = true;
+                    if (!query.matches || !body.rows.length) list.replaceChildren();
+                    return;
+                }
+                const rows = Array.from(body.rows).filter(row => row.cells.length === 17);
+                list.replaceChildren(...rows.map(card));
+                panel.hidden = rows.length === 0;
+            });
+        }
+        const watch = new MutationObserver(refresh);
+        function updateMode() {
+            watch.disconnect();
+            if (query.matches) {
+                watch.observe(body, {childList:true, subtree:true, attributes:true, attributeFilter:['style']});
+                watch.observe(table, {attributes:true, attributeFilter:['style']});
+            }
+            refresh();
+        }
+        query.addEventListener('change', updateMode);
+        updateMode();
+    })();
     </script>
 </body>
 </html>
