@@ -1644,6 +1644,76 @@
             .lite-result-card summary { margin-left: 31px; min-height: 33px; padding-top: 8px; font-size: 12px; color: #e6dfff; cursor: pointer; }
             .lite-card-more .lite-card-description { grid-column: 1 / -1; }
         }
+
+        /* 휴대폰에서는 브라우저가 실제로 보여 주는 화면 안에 재생 창의 버튼을 둔다. */
+        @media (max-width: 768px) and (pointer: coarse), (max-width: 1024px) and (max-height: 550px) and (pointer: coarse) {
+            #videoModal {
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                top: var(--lite-video-top, 0px);
+                left: var(--lite-video-left, 0px);
+                width: var(--lite-video-width, 100%);
+                height: 100vh;
+                height: 100dvh;
+                height: var(--lite-video-height, 100dvh);
+                padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+                         max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+                overflow: hidden;
+            }
+            #videoModal .settings-content {
+                position: relative;
+                inset: auto;
+                transform: none;
+                display: flex;
+                flex-direction: column;
+                width: min(100%, 580px) !important;
+                max-width: 100% !important;
+                max-height: 100% !important;
+                padding: 10px !important;
+                overflow: hidden !important;
+            }
+            #videoModal h3 {
+                display: flex;
+                align-items: center;
+                flex: none;
+                min-height: 44px;
+                padding-right: 52px;
+                margin: 0 0 6px !important;
+            }
+            #videoModal .close-btn { top: 9px; right: 9px; width: 44px; height: 44px; z-index: 1; }
+            #videoModal .video-modal-title {
+                flex: 0 1 auto;
+                min-height: 0;
+                max-height: 5em;
+                overflow-y: auto;
+                overflow-wrap: anywhere;
+                margin-bottom: 8px !important;
+            }
+            #videoModal .video-frame-box {
+                flex: 0 1 auto;
+                min-height: 0;
+                width: 100%;
+                height: auto !important;
+                padding-bottom: 0 !important;
+                margin-bottom: 0 !important;
+                aspect-ratio: 16 / 9;
+                background: #000;
+                border-radius: 8px;
+            }
+            #videoModal .video-frame-box.short {
+                height: 58vh !important;
+                height: min(calc(var(--lite-video-height, 100dvh) * 0.58), 580px) !important;
+                aspect-ratio: auto;
+            }
+            #videoModal .video-modal-actions {
+                flex: none;
+                flex-wrap: nowrap !important;
+                gap: 8px !important;
+                margin-top: 8px !important;
+            }
+            #videoModal .video-modal-actions .btn { min-width: 0 !important; min-height: 44px; padding: 6px; font-size: 12px; }
+        }
     </style>
 </head>
 <body>
@@ -5206,21 +5276,18 @@
         }
         
         // 비디오 모달 표시
+        let clearMobileVideoViewport = null;
         function showVideoModal(videoId, videoTitle, isShort) {
-            // 기존 모달 제거
-            const existingModal = document.getElementById('videoModal');
-            if (existingModal) {
-                existingModal.remove();
-            }
+            closeVideoModal();
             
             // 모달 HTML 생성
             const modalHtml = `
                 <div class="settings-modal" id="videoModal" style="display: block;">
                     <div class="settings-content" style="max-width: 1000px; max-height: 90vh; overflow-y: auto;">
-                        <button class="close-btn" onclick="closeVideoModal()">&times;</button>
+                        <button class="close-btn" aria-label="영상 재생 창 닫기" onclick="closeVideoModal()">&times;</button>
                         <h3 style="margin-bottom: 20px; color: #2196F3;">🎬 영상 재생</h3>
                         
-                        <div style="margin-bottom: 20px;">
+                        <div class="video-modal-title" style="margin-bottom: 20px;">
                             <strong style="color: white; font-size: 16px;">비디오 제목:</strong>
                             <div style="margin-top: 8px; padding: 12px; background: #2a2a2a; border-radius: 6px; color: #fff; font-size: 14px; line-height: 1.4;">${videoTitle}</div>
                         </div>
@@ -5232,7 +5299,7 @@
                             </iframe>
                         </div>
                         
-                        <div style="display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap;">
+                        <div class="video-modal-actions" style="display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap;">
                             <button class="btn" onclick="window.open('https://www.youtube.com/watch?v=${videoId}', '_blank')" 
                                     style="background: #f44336; color: white; flex: 1; min-width: 120px;">📺 YouTube 열기</button>
                             <button class="btn" onclick="collectSubtitle('${videoId}')" 
@@ -5245,10 +5312,31 @@
             `;
             
             document.body.insertAdjacentHTML('beforeend', modalHtml);
+            const viewport = window.visualViewport;
+            if (viewport && window.matchMedia('(pointer: coarse)').matches) {
+                const modal = document.getElementById('videoModal');
+                const sync = () => {
+                    modal.style.setProperty('--lite-video-top', viewport.offsetTop + 'px');
+                    modal.style.setProperty('--lite-video-left', viewport.offsetLeft + 'px');
+                    modal.style.setProperty('--lite-video-width', viewport.width + 'px');
+                    modal.style.setProperty('--lite-video-height', viewport.height + 'px');
+                };
+                sync();
+                viewport.addEventListener('resize', sync);
+                viewport.addEventListener('scroll', sync);
+                clearMobileVideoViewport = () => {
+                    viewport.removeEventListener('resize', sync);
+                    viewport.removeEventListener('scroll', sync);
+                };
+            }
         }
         
         // 비디오 모달 닫기
         function closeVideoModal() {
+            if (clearMobileVideoViewport) {
+                clearMobileVideoViewport();
+                clearMobileVideoViewport = null;
+            }
             const modal = document.getElementById('videoModal');
             if (modal) {
                 modal.remove();
